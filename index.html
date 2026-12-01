@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<title>Kukirin G1 — BLE Control</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#171c24; --panel2:#1e242e; --line:#2a323d;
+    --txt:#e6ecf2; --muted:#8a96a5; --accent:#4da3ff; --good:#36d07f; --warn:#ffb020; --bad:#ff5c5c;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+  .wrap{max-width:560px;margin:0 auto;padding:16px 14px 40px}
+  h1{font-size:18px;margin:0;font-weight:650;letter-spacing:.2px}
+  .sub{color:var(--muted);font-size:12px;margin-top:2px}
+  .bar{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--bad);flex:0 0 auto;box-shadow:0 0 0 3px rgba(255,92,92,.15)}
+  .dot.on{background:var(--good);box-shadow:0 0 0 3px rgba(54,208,127,.18)}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .stat .k{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px}
+  .stat .v{font-size:16px;font-weight:650;margin-top:3px}
+  .v.good{color:var(--good)} .v.warn{color:var(--warn)} .v.bad{color:var(--bad)} .v.mut{color:var(--muted)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:12px}
+  .card h2{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;margin:0 0 10px}
+  .row{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  .row.three{grid-template-columns:repeat(2,1fr)}
+  button{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--txt);
+    border-radius:11px;padding:13px 12px;font-size:15px;font-weight:600;cursor:pointer;transition:.12s;touch-action:manipulation}
+  button:hover{border-color:#3a4552}
+  button:active{transform:translateY(1px)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#06243f}
+  button.good{background:rgba(54,208,127,.14);border-color:rgba(54,208,127,.5);color:var(--good)}
+  button.bad{background:rgba(255,92,92,.13);border-color:rgba(255,92,92,.5);color:var(--bad)}
+  button.warn{background:rgba(255,176,32,.12);border-color:rgba(255,176,32,.45);color:var(--warn)}
+  button.wide{grid-column:1 / -1}
+  .log{background:#0a0d12;border:1px solid var(--line);border-radius:12px;margin-top:12px;height:190px;overflow:auto;
+    font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:10px}
+  .log div{white-space:pre-wrap;word-break:break-all}
+  .log .tx{color:var(--accent)} .log .rx{color:var(--good)} .log .sys{color:var(--muted)} .log .err{color:var(--bad)}
+  .adv summary{cursor:pointer;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.7px;padding:4px 0}
+  .adv input{width:100%;background:#0a0d12;border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:10px;font:13px ui-monospace,Menlo,monospace;margin-top:6px}
+  .lbl{color:var(--muted);font-size:11px;margin-top:8px}
+  .note{color:var(--muted);font-size:12px;margin-top:14px;line-height:1.6}
+  .note b{color:var(--txt)}
+  .tophint{background:rgba(77,163,255,.08);border:1px solid rgba(77,163,255,.3);border-radius:10px;padding:9px 11px;font-size:12px;color:#bcd9ff;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <span id="dot" class="dot"></span>
+    <div>
+      <h1>Kukirin G1 · BLE Control</h1>
+      <div class="sub">S1-C module · GreenDrive protocol</div>
+    </div>
+  </div>
+
+  <div id="iosHint" class="tophint" style="display:none">On iPhone this needs the <b>Bluefy</b> browser (Safari/iOS-Chrome can't do Bluetooth). On Mac/Android use Chrome.</div>
+
+  <div class="grid">
+    <div class="stat"><div class="k">Connection</div><div id="sConn" class="v bad">Disconnected</div></div>
+    <div class="stat"><div class="k">Session token</div><div id="sTok" class="v mut">—</div></div>
+    <div class="stat"><div class="k">Lock</div><div id="sLock" class="v mut">—</div></div>
+    <div class="stat"><div class="k">NFC required</div><div id="sNfc" class="v mut">—</div></div>
+  </div>
+
+  <div class="card">
+    <button id="btnConn" class="primary wide" onclick="toggleConn()">Connect to scooter</button>
+  </div>
+
+  <div class="card">
+    <h2>Lock</h2>
+    <div class="row">
+      <button class="good" data-cmd onclick="cmd(0x34,1,[0])">Unlock</button>
+      <button class="bad"  data-cmd onclick="cmd(0x34,1,[1])">Lock</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Lights &amp; Alarm</h2>
+    <div class="row">
+      <button data-cmd onclick="cmd(0x32,5,[1])">Light On</button>
+      <button data-cmd onclick="cmd(0x32,5,[0])">Light Off</button>
+      <button class="warn" data-cmd onclick="cmd(0x33,5,[1])">Alarm On</button>
+      <button data-cmd onclick="cmd(0x33,5,[0])">Alarm Off</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Power</h2>
+    <div class="row">
+      <button data-cmd onclick="cmd(0x31,1,[1])">Power On</button>
+      <button data-cmd onclick="cmd(0x31,1,[0])">Power Off</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>NFC / Settings</h2>
+    <div class="row">
+      <button class="wide" data-cmd onclick="readSettings()">Read settings</button>
+      <button class="good" data-cmd onclick="setNfc(1)">Disable NFC (no card)</button>
+      <button class="warn" data-cmd onclick="setNfc(2)">Enable NFC</button>
+    </div>
+    <div class="lbl" id="setInfo">Speed limit / ride mode shown here after a read.</div>
+  </div>
+
+  <div class="card">
+    <details class="adv">
+      <summary>Advanced · raw command</summary>
+      <div class="lbl">Opcode (hex, e.g. 34)</div>
+      <input id="rawOp" placeholder="34" value="34"/>
+      <div class="lbl">Data bytes (hex, e.g. 00)</div>
+      <input id="rawData" placeholder="00" value="00"/>
+      <div class="lbl">Length field (dec, usually 1)</div>
+      <input id="rawLen" placeholder="1" value="1"/>
+      <button class="wide" style="margin-top:10px" data-cmd onclick="rawSend()">Encrypt &amp; send</button>
+    </details>
+  </div>
+
+  <div class="log" id="log"></div>
+
+  <div class="note">
+    <b>How it works:</b> on connect it runs the <b>GET_TOKEN</b> handshake automatically, then every command is a 16-byte AES-ECB frame with your session token. Reconnecting gets a fresh token automatically.<br><br>
+    <b>Disable NFC:</b> reads current settings, flips only the NFC bit, writes it back — persists across power cycles. Best done with the scooter fully assembled so the real speed limit is preserved.<br><br>
+    <b>iPhone:</b> open this page in <b>Bluefy</b>. <b>Mac/Android:</b> Chrome.
+  </div>
+</div>
+
+<script>
+/* ---------- verified AES-128 (ECB single block) ---------- */
+const SBOX=(()=>{let p=1,q=1,s=new Uint8Array(256);do{p=p^((p<<1)&0xff)^((p&0x80)?0x1b:0);q^=q<<1;q^=q<<2;q^=q<<4;q&=0xff;if(q&0x80)q^=0x09;let x=q^((q<<1)|(q>>7))^((q<<2)|(q>>6))^((q<<3)|(q>>5))^((q<<4)|(q>>4));s[p]=(x^0x63)&0xff;}while(p!==1);s[0]=0x63;return s;})();
+const INVSBOX=(()=>{let inv=new Uint8Array(256);for(let i=0;i<256;i++)inv[SBOX[i]]=i;return inv;})();
+const RCON=[0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80,0x1b,0x36];
+function mul(a,b){let r=0;for(let i=0;i<8;i++){if(b&1)r^=a;let hi=a&0x80;a=(a<<1)&0xff;if(hi)a^=0x1b;b>>=1;}return r;}
+function keyExp(key){let w=new Array(44);for(let i=0;i<4;i++)w[i]=[key[4*i],key[4*i+1],key[4*i+2],key[4*i+3]];for(let i=4;i<44;i++){let t=w[i-1].slice();if(i%4===0){t=[t[1],t[2],t[3],t[0]].map(x=>SBOX[x]);t[0]^=RCON[i/4-1];}w[i]=w[i-4].map((x,j)=>x^t[j]);}return w;}
+function encBlock(inp,w){let s=[[],[],[],[]];for(let i=0;i<16;i++)s[i%4][(i/4)|0]=inp[i];
+ const ark=r=>{for(let c=0;c<4;c++)for(let row=0;row<4;row++)s[row][c]^=w[r*4+c][row];};
+ ark(0);
+ for(let rd=1;rd<10;rd++){
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++)s[r][c]=SBOX[s[r][c]];
+  for(let r=1;r<4;r++){let row=s[r].slice();for(let c=0;c<4;c++)s[r][c]=row[(c+r)%4];}
+  for(let c=0;c<4;c++){let a=[s[0][c],s[1][c],s[2][c],s[3][c]];s[0][c]=mul(a[0],2)^mul(a[1],3)^a[2]^a[3];s[1][c]=a[0]^mul(a[1],2)^mul(a[2],3)^a[3];s[2][c]=a[0]^a[1]^mul(a[2],2)^mul(a[3],3);s[3][c]=mul(a[0],3)^a[1]^a[2]^mul(a[3],2);}
+  ark(rd);
+ }
+ for(let r=0;r<4;r++)for(let c=0;c<4;c++)s[r][c]=SBOX[s[r][c]];
+ for(let r=1;r<4;r++){let row=s[r].slice();for(let c=0;c<4;c++)s[r][c]=row[(c+r)%4];}
+ ark(10);
+ let o=new Uint8Array(16);for(let i=0;i<16;i++)o[i]=s[i%4][(i/4)|0];return o;}
+function decBlock(inp,w){let s=[[],[],[],[]];for(let i=0;i<16;i++)s[i%4][(i/4)|0]=inp[i];
+ const ark=r=>{for(let c=0;c<4;c++)for(let row=0;row<4;row++)s[row][c]^=w[r*4+c][row];};
+ ark(10);
+ for(let rd=9;rd>=1;rd--){
+  for(let r=1;r<4;r++){let row=s[r].slice();for(let c=0;c<4;c++)s[r][c]=row[(c-r+4)%4];}
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++)s[r][c]=INVSBOX[s[r][c]];
+  ark(rd);
+  for(let c=0;c<4;c++){let a=[s[0][c],s[1][c],s[2][c],s[3][c]];s[0][c]=mul(a[0],14)^mul(a[1],11)^mul(a[2],13)^mul(a[3],9);s[1][c]=mul(a[0],9)^mul(a[1],14)^mul(a[2],11)^mul(a[3],13);s[2][c]=mul(a[0],13)^mul(a[1],9)^mul(a[2],14)^mul(a[3],11);s[3][c]=mul(a[0],11)^mul(a[1],13)^mul(a[2],9)^mul(a[3],14);}
+ }
+ for(let r=1;r<4;r++){let row=s[r].slice();for(let c=0;c<4;c++)s[r][c]=row[(c-r+4)%4];}
+ for(let r=0;r<4;r++)for(let c=0;c<4;c++)s[r][c]=INVSBOX[s[r][c]];
+ ark(0);
+ let o=new Uint8Array(16);for(let i=0;i<16;i++)o[i]=s[i%4][(i/4)|0];return o;}
+
+/* ---------- protocol ---------- */
+const SERVICE='69401001-b5a3-f393-e0a9-e50e24dcca99';
+const CH_WRITE='69401002-b5a3-f393-e0a9-e50e24dcca99';
+const CH_NOTIFY='69401003-b5a3-f393-e0a9-e50e24dcca99';
+const KEY=new TextEncoder().encode('asdfgh123456zxcv');
+const W=keyExp(KEY);
+const enc=b=>encBlock(b,W), dec=b=>decBlock(b,W);
+const hex=b=>Array.from(b).map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();
+
+let device=null, writeCh=null, notifyCh=null, token=new Uint8Array(4), ready=false, pendingNfc=null, lastSettings=null;
+
+function log(msg,cls){const l=document.getElementById('log');const d=document.createElement('div');d.className=cls||'sys';d.textContent=msg;l.appendChild(d);l.scrollTop=l.scrollHeight;}
+function setV(id,txt,cls){const e=document.getElementById(id);e.textContent=txt;e.className='v '+(cls||'mut');}
+
+function block(op,len,data){const b=new Uint8Array(16);b[0]=0x61;b[1]=0x62;b[2]=op;b[3]=len;(data||[]).forEach((d,i)=>b[4+i]=d);b.set(token,12);return b;}
+
+async function writeFrame(plain16,label){
+  const ct=enc(plain16);
+  log('TX '+hex(ct)+'  ('+label+')  plain='+hex(plain16),'tx');
+  try{ if(writeCh.writeValueWithoutResponse) await writeCh.writeValueWithoutResponse(ct); else await writeCh.writeValue(ct); }
+  catch(e){ log('write error: '+e.message,'err'); }
+}
+
+async function cmd(op,len,data){
+  if(!ready){log('not connected / no token yet','err');return;}
+  await writeFrame(block(op,len,data), 'op '+op.toString(16).toUpperCase());
+}
+
+async function rawSend(){
+  if(!ready){log('connect first','err');return;}
+  const op=parseInt(document.getElementById('rawOp').value.trim(),16);
+  const len=parseInt(document.getElementById('rawLen').value.trim()||'1',10);
+  const dh=document.getElementById('rawData').value.replace(/[^0-9a-fA-F]/g,'');
+  const data=[];for(let i=0;i<dh.length;i+=2)data.push(parseInt(dh.substr(i,2),16));
+  if(isNaN(op)){log('bad opcode','err');return;}
+  await writeFrame(block(op,len,data),'raw');
+}
+
+async function readSettings(){ if(!ready){log('connect first','err');return;} await writeFrame(block(0x35,0x00,[]),'READ settings'); }
+
+async function setNfc(val){ // 1=disable, 2=enable : read-modify-write
+  if(!ready){log('connect first','err');return;}
+  pendingNfc=val;
+  log('reading settings before changing NFC…','sys');
+  await writeFrame(block(0x35,0x00,[]),'READ settings (for NFC '+(val===1?'disable':'enable')+')');
+}
+
+function handle(pt){
+  log('RX '+hex(pt),'rx');
+  // token reply: 16 5A 01 ..
+  if(pt[0]===0x16 && pt[1]===0x5A && pt[2]===0x01){
+    token=pt.slice(4,8); ready=true;
+    setV('sTok',hex(token),'good'); setV('sConn','Ready','good');
+    document.querySelectorAll('[data-cmd]').forEach(b=>b.disabled=false);
+    log('handshake OK · token '+hex(token),'sys');
+    return;
+  }
+  if(pt[0]===0x61 && pt[1]===0x62){
+    const op=pt[2];
+    if(op===0x34){ const st=pt[4]; setV('sLock', st? 'LOCKED':'UNLOCKED', st?'bad':'good'); log('lock state = '+(st?'LOCKED':'UNLOCKED'),'sys'); return; }
+    if(op===0x35){
+      const s=pt.slice(4,12); lastSettings=s;
+      const b4=s[4]; const nfc=((b4&0xC0)===0x80)?2:(((b4&0xC0)===0x40)?1:0);
+      const speed=s[3]; const mode=(s[0]&0x30)>>4;
+      setV('sNfc', nfc===2?'YES':(nfc===1?'No':'n/a'), nfc===2?'warn':'good');
+      document.getElementById('setInfo').textContent='Speed limit: '+speed+' km/h · ride mode: '+mode+' · NFC: '+(nfc===2?'required':(nfc===1?'disabled':'unsupported'))+' · raw4=0x'+b4.toString(16);
+      if(pendingNfc!==null){
+        const ns=new Uint8Array(s); ns[4]=(b4&0x3F)|(pendingNfc===2?0x80:0x40);
+        const blk=new Uint8Array(16); blk[0]=0x61;blk[1]=0x62;blk[2]=0x35;blk[3]=0x08; blk.set(ns,4); blk.set(token,12);
+        log('writing NFC '+(pendingNfc===1?'DISABLE':'ENABLE')+'…','sys');
+        writeFrame(blk,'SET settings NFC='+pendingNfc);
+        pendingNfc=null;
+      }
+      return;
+    }
+    log('ack op 0x'+op.toString(16),'sys');
+    return;
+  }
+  log('unparsed reply','sys');
+}
+
+function onNotify(e){ const dv=e.target.value; const ct=new Uint8Array(dv.buffer); if(ct.length!==16){log('RX non-16B: '+hex(ct),'rx');return;} handle(dec(ct)); }
+
+async function toggleConn(){ if(device&&device.gatt.connected){ device.gatt.disconnect(); } else { await connect(); } }
+
+async function connect(){
+  if(!navigator.bluetooth){ log('Web Bluetooth not available in this browser. iPhone: use Bluefy. Mac/Android: Chrome.','err'); return; }
+  try{
+    log('scanning for S1-C…','sys');
+    device=await navigator.bluetooth.requestDevice({ filters:[{services:[SERVICE]},{namePrefix:'S1'}], optionalServices:[SERVICE] });
+    device.addEventListener('gattserverdisconnected',onDisconnect);
+    setV('sConn','Connecting…','warn');
+    const server=await device.gatt.connect();
+    const svc=await server.getPrimaryService(SERVICE);
+    writeCh=await svc.getCharacteristic(CH_WRITE);
+    notifyCh=await svc.getCharacteristic(CH_NOTIFY);
+    await notifyCh.startNotifications();
+    notifyCh.addEventListener('characteristicvaluechanged',onNotify);
+    document.getElementById('dot').classList.add('on');
+    document.getElementById('btnConn').textContent='Disconnect';
+    setV('sConn','Handshaking…','warn');
+    log('connected · sending GET_TOKEN','sys');
+    // GET_TOKEN: 16 5A 01 + zeros (token field zero)
+    const gt=new Uint8Array(16); gt[0]=0x16; gt[1]=0x5A; gt[2]=0x01;
+    await writeFrame(gt,'GET_TOKEN');
+  }catch(e){ log('connect failed: '+e.message,'err'); setV('sConn','Disconnected','bad'); }
+}
+
+function onDisconnect(){
+  ready=false; token=new Uint8Array(4);
+  document.getElementById('dot').classList.remove('on');
+  document.getElementById('btnConn').textContent='Connect to scooter';
+  setV('sConn','Disconnected','bad'); setV('sTok','—','mut'); setV('sLock','—','mut'); setV('sNfc','—','mut');
+  document.querySelectorAll('[data-cmd]').forEach(b=>b.disabled=true);
+  log('disconnected','sys');
+}
+
+document.querySelectorAll('[data-cmd]').forEach(b=>b.disabled=true);
+if(/iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.bluetooth){ document.getElementById('iosHint').style.display='block'; }
+log('ready. Tap “Connect to scooter”, pick S1-C.','sys');
+</script>
+</body>
+</html>
